@@ -1,0 +1,6 @@
+# Shell scripts and the Gradle wrapper must keep LF line endings.
+# Git for Windows (core.autocrlf=true) would otherwise check them out
+# as CRLF and bash fails with `$'\r': command not found`.
+.gitattributes text eol=lf
+*.sh text eol=lf
+gradlew text eol=lf
