@@ -53,6 +53,20 @@ PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 PROOT_DIR="$SCRIPT_DIR/proot"
 TALLOC_DIR="$SCRIPT_DIR/talloc"
 BUILD_DIR="$SCRIPT_DIR/build/proot-android"
+# Native Windows clang.exe cannot resolve MSYS/POSIX paths (e.g. /d/...).
+# MSYS2 converts them for direct invocations, but NOT when the compiler is
+# reached through native Windows make.exe (verified 2026-11-27: clang -v
+# reports 'ignoring nonexistent directory "/d/dev/OpenMinis/deps/talloc"').
+# So any -I/-L path handed to the compiler must already be in Windows form.
+# cygpath -m gives D:/... (forward slashes, safe inside quotes). On hosts
+# without cygpath (macOS/Linux) the paths are used as-is.
+if command -v cygpath >/dev/null 2>&1; then
+    TALLOC_DIR_WIN="$(cygpath -m "$TALLOC_DIR")"
+    BUILD_DIR_WIN="$(cygpath -m "$BUILD_DIR")"
+else
+    TALLOC_DIR_WIN="$TALLOC_DIR"
+    BUILD_DIR_WIN="$BUILD_DIR"
+fi
 ASSETS_DIR="$PROJECT_ROOT/src/android/app/src/main/assets"
 OUTPUT_BIN="$ASSETS_DIR/proot-aarch64"
 # The APK also ships proot as a native library (extracted to
@@ -258,7 +272,7 @@ build_talloc() {
 
     "$CC" -c "$TALLOC_DIR/talloc.c" \
         -o "$BUILD_DIR/talloc-obj/talloc.o" \
-        -I"$TALLOC_DIR" \
+        -I"$TALLOC_DIR_WIN" \
         -fPIC -O2 -Wall -std=gnu99 \
         "${defines[@]}"
 
@@ -284,15 +298,29 @@ build_proot() {
     # Note: Makefile's default CPPFLAGS adds `-D_FILE_OFFSET_BITS=64
     # -D_GNU_SOURCE -I. -I$(VPATH)` — we must preserve -I. since proot
     # sources use paths like `#include "execve/elf.h"`.
-    local cppflags="-D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -I. -DARG_MAX=131072 -I$TALLOC_DIR"
+    local cppflags="-D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -I. -DARG_MAX=131072 -I$TALLOC_DIR_WIN"
     local cflags="-O2 -Wall -Wextra -fPIE"
-    local ldflags="-Wl,-z,noexecstack -pie -L$BUILD_DIR -ltalloc"
+    local ldflags="-Wl,-z,noexecstack -pie -L$BUILD_DIR_WIN -ltalloc"
 
     (
         cd "$PROOT_DIR/src"
         if [ "$FORCE_REBUILD" = "1" ]; then
             make clean >/dev/null 2>&1 || true
         fi
+
+        # proot's GNUmakefile computes the build.h dependency with
+        # `$(shell egrep ...)`; under native Windows make that call returns
+        # empty (verified 2026-11-27: USE_BUILD_H is empty), so no object
+        # depends on build.h and it is never generated — yet the sources
+        # #include it. Build it explicitly first; a no-op once it exists.
+        make build.h \
+            CC="$CC" \
+            STRIP="$STRIP" \
+            OBJCOPY="$OBJCOPY" \
+            OBJDUMP="$OBJDUMP" \
+            CPPFLAGS="$cppflags" \
+            CFLAGS="$cflags" \
+            LDFLAGS="$ldflags"
 
         make \
             CC="$CC" \
@@ -303,7 +331,10 @@ build_proot() {
             CFLAGS="$cflags" \
             LDFLAGS="$ldflags" \
             -j"$(sysctl -n hw.ncpu 2>/dev/null || nproc)"
-    )
+    # stdin from /dev/null: native Windows make's $(shell) helpers (egrep)
+    # block reading stdin when it is the task's open handle (verified
+    # 2026-11-27: grep.exe hung 23 min at 0.05 s CPU); /dev/null gives EOF.
+    ) < /dev/null
 
     local built="$PROOT_DIR/src/proot"
     if [ ! -f "$built" ]; then
