@@ -313,9 +313,19 @@ val stageDebugSkillAssets by tasks.registering(Exec::class) {
     if (skillDir.isDirectory) inputs.dir(skillDir)
     if (script.isFile) inputs.file(script)
     outputs.dir(layout.projectDirectory.dir("src/debug/assets/debug-skill"))
-    // On Windows absolutePath uses backslashes, which Git Bash eats as escapes
-    // (D:\dev\... becomes D:dev...). Forward slashes work on all platforms.
-    commandLine("bash", script.absolutePath.replace("\\", "/"))
+    // Windows: a bare "bash" is resolved by CreateProcess, which searches
+    // C:\Windows\System32 BEFORE PATH, so Gradle always finds the WSL
+    // launcher there — and D:/ paths do not exist inside WSL (exit 127).
+    // Point at Git Bash explicitly instead. Candidates in order: $GIT_BASH,
+    // this machine's portable Git, then the standard install locations.
+    val gitBash = listOfNotNull(
+        System.getenv("GIT_BASH"),
+        "D:/dev/Git/bin/bash.exe",
+        "C:/Program Files/Git/bin/bash.exe",
+        "C:/Program Files (x86)/Git/bin/bash.exe"
+    ).firstNotNullOfOrNull { File(it).takeIf { f -> f.isFile } }
+    val bashExe = gitBash?.absolutePath?.replace("\\", "/") ?: "bash"
+    commandLine(bashExe, script.absolutePath.replace("\\", "/"))
 }
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") && (it.name.contains("Debug") || it.name.contains("Perf")) }
     .configureEach { dependsOn(stageDebugSkillAssets) }
