@@ -313,7 +313,9 @@ val stageDebugSkillAssets by tasks.registering(Exec::class) {
     if (skillDir.isDirectory) inputs.dir(skillDir)
     if (script.isFile) inputs.file(script)
     outputs.dir(layout.projectDirectory.dir("src/debug/assets/debug-skill"))
-    commandLine("bash", script.absolutePath)
+    // On Windows absolutePath uses backslashes, which Git Bash eats as escapes
+    // (D:\dev\... becomes D:dev...). Forward slashes work on all platforms.
+    commandLine("bash", script.absolutePath.replace("\\", "/"))
 }
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") && (it.name.contains("Debug") || it.name.contains("Perf")) }
     .configureEach { dependsOn(stageDebugSkillAssets) }
