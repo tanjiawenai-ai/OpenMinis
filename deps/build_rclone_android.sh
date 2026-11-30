@@ -24,6 +24,13 @@
 # Override with GO_TAGS="" (nothing omitted) or your own comma-separated list.
 set -euo pipefail
 
+# Go 1.27.4 vs pinned go-json-experiment/json (2025-08-13): the module's
+# alias.go references stdlib encoding/json/v2 symbols (json.SkipFunc,
+# json.DiscardUnknownMembers) that Go 1.27.4's stdlib does not provide, so
+# the gomobile bind fails at ./gobind. Force the module's own
+# implementation instead of aliasing to the stdlib.
+export GOEXPERIMENT=nojsonv2
+
 GO_TAGS="${GO_TAGS-ts_omit_logtail,ts_omit_portmapper}"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
